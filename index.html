@@ -1,0 +1,1797 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>Pax Historia - Strategy Engine V4.4</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
+    <style>
+        :root {
+            --glass: rgba(255, 255, 255, 0.95);
+            --dark: #1a252f;
+            --primary: #2980b9;
+            --advisor: #f39c12;
+            --danger: #c0392b;
+            --money: #27ae60;
+        }
+
+        
+body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: 'Segoe UI', sans-serif; background: #001529; }
+#map { 
+    width: 100%; height: 100vh; z-index: 1; 
+    /* Effetto profondità marina con gradiente radiale */
+    background: radial-gradient(circle, #215e85 0%, #062d47 70%, #001529 100%) !important; 
+}
+
+/* SOSTITUISCI IL BLOCCO CSS ESISTENTE CON QUESTO */
+#lobby-screen, #waiting-screen {
+    pointer-events: auto !important; /* Blocca i click, NON farli passare alla mappa */
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /* Background solido per coprire visivamente la mappa */
+    background: rgba(26, 37, 47, 0.98); 
+    z-index: 10000;
+    color: white;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Rimuovi eventuali altre regole #lobby-screen * { pointer-events... } che creano confusione */
+
+/* STILE SIDEBAR GIOCATORI */
+#players-sidebar {
+    position: absolute;
+    top: 100px;
+    right: 0;
+    width: 200px;
+    background: rgba(26, 37, 47, 0.9);
+    border-top-left-radius: 10px;
+    border-bottom-left-radius: 10px;
+    padding: 15px;
+    color: white;
+    z-index: 2500;
+    display: none; /* Nascosto di default */
+    border-left: 2px solid var(--primary);
+    box-shadow: -5px 0 15px rgba(0,0,0,0.3);
+    transition: transform 0.3s ease;
+}
+
+/* Sidebar Giocatori Online */
+#players-sidebar {
+    position: absolute;
+    top: 80px;
+    right: 10px;
+    width: 180px;
+    background: rgba(26, 37, 47, 0.9);
+    border: 1px solid var(--primary);
+    border-radius: 8px;
+    padding: 10px;
+    color: white;
+    z-index: 1000;
+    display: none; /* Appare solo in game */
+}
+
+#players-sidebar h4 { margin: 0 0 10px 0; font-size: 14px; border-bottom: 1px solid #444; }
+.sidebar-p-item { font-size: 12px; margin-bottom: 5px; display: flex; align-items: center; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; }
+.online { background: #2ecc71; box-shadow: 0 0 5px #2ecc71; }
+#players-sidebar h4 { margin: 0 0 10px 0; font-size: 14px; border-bottom: 1px solid #555; padding-bottom: 5px; }
+.sidebar-p-item { font-size: 12px; margin-bottom: 5px; display: flex; align-items: center; justify-content: space-between; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 8px; }
+.online { background: #2ecc71; box-shadow: 0 0 5px #2ecc71; }
+.offline { background: #95a5a6; }
+
+        /* UI ECONOMIA */
+        #economy-bar {
+            position: absolute; top: 15px; left: 15px; z-index: 2500;
+            background: var(--dark); color: white; padding: 12px 20px;
+            border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+            display: none; gap: 25px; font-family: 'Courier New', monospace;
+            border: 1px solid var(--money);
+        }
+
+        /* INFO BOX */
+        #info-box { 
+            position: absolute; top: 15px; left: 50%; transform: translateX(-50%); 
+            background: var(--glass); padding: 10px 20px; border-radius: 12px; 
+            z-index: 2000; font-size: 14px; border: 1px solid #ccc; display: none; text-align: center;
+        }
+        .id-badge { font-family: monospace; background: #e0e0e0; padding: 2px 6px; border-radius: 4px; font-size: 11px; color: #555; }
+
+        /* TOOLBAR */
+        #main-toolbar {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 12px; z-index: 2000;
+            background: var(--glass); padding: 12px 25px; border-radius: 50px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3); transition: 0.3s;
+        }
+        .btn-tool { background: var(--dark); color: white; border: none; padding: 10px 20px; border-radius: 25px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        .btn-tool:hover:not(:disabled) { background: var(--primary); transform: translateY(-2px); }
+
+        /* DRAWERS */
+        .drawer {
+            position: absolute; bottom: 100px; left: 50%; transform: translateX(-50%);
+            width: 420px; background: var(--glass); backdrop-filter: blur(10px);
+            border-radius: 15px; padding: 20px; box-shadow: 0 15px 40px rgba(0,0,0,0.2);
+            display: none; flex-direction: column; z-index: 1500; border: 1px solid #ddd;
+        }
+        #chat-drawer { left: 30px; transform: none; height: 75vh; }
+        #advisor-drawer { right: 30px; left: auto; transform: none; height: 60vh; border-right: 6px solid var(--advisor); }
+        #messages-box { flex: 1; overflow-y: auto; background: #f4f7f6; padding: 10px; display: flex; flex-direction: column; gap: 8px; border-radius: 8px; }
+
+/* --- MULTIPLAYER UI --- */
+.mp-badge { background: #8e44ad; color: white; padding: 2px 6px; border-radius: 4px; font-size: 10px; margin-left: 5px; }
+#lobby-screen { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:var(--dark); z-index:10000; color:white; flex-direction:column; align-items:center; justify-content:center; }
+.lobby-box { background: rgba(255,255,255,0.1); padding: 30px; border-radius: 15px; text-align: center; width: 400px; }
+.player-slot { background: rgba(0,0,0,0.3); margin: 5px 0; padding: 10px; border-radius: 5px; display: flex; justify-content: space-between; }
+.ready-status { color: var(--money); font-weight: bold; display: none; }
+.ready-status.active { display: inline; }
+#waiting-screen { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); z-index:11000; color:white; align-items:center; justify-content:center; flex-direction: column;}
+
+/* Notifica Copia Rapida */
+.copy-toast {
+    position: fixed;
+    padding: 5px 12px;
+    background: var(--money);
+    color: white;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    z-index: 10000;
+    pointer-events: none;
+    animation: fadeOutUp 0.8s forwards;
+}
+
+@keyframes fadeOutUp {
+    0% { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; transform: translateY(-20px); }
+}
+
+@keyframes blink { 50% { opacity: 0.5; } }
+.blink { animation: blink 1.5s linear infinite; font-weight: bold; color: var(--advisor); }
+
+        /* PINPOINTS STYLE */
+        .pin-tooltip { background: rgba(0,0,0,0.8) !important; color: white !important; border: none !important; font-size: 11px; padding: 4px 8px; border-radius: 4px; }
+        .troop-icon { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 14px solid black; }
+
+        /* EVENT SIDEBAR */
+        #event-sidebar { position: absolute; right: 25px; top: 25px; width: 320px; z-index: 3000; display: none; flex-direction: column; gap: 12px; }
+        .event-card { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 8px 25px rgba(0,0,0,0.2); border-top: 5px solid var(--danger); animation: fadeIn 0.3s; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* --- NUOVE REGOLE PER LOG E NOTIFICHE --- */
+        #log-drawer { right: 30px; left: auto; transform: none; height: 80vh; width: 350px; border-left: 6px solid var(--primary); }
+        #log-content { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; background: #fdfdfd; border-radius: 8px; font-size: 13px; }
+        .log-entry { padding: 10px; border-bottom: 1px solid #eee; background: #fff; line-height: 1.4; }
+        .log-entry strong { color: var(--primary); display: block; margin-bottom: 3px; }
+        
+        #diplomacy-badge {
+            position: absolute; top: -5px; right: -5px; width: 14px; height: 14px;
+            background: var(--danger); border-radius: 50%; border: 2px solid white; display: none; animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+
+        #btn-log {
+            position: absolute; bottom: 30px; right: 30px; z-index: 2000;
+            background: var(--dark); color: white; border: none; width: 55px; height: 55px;
+            border-radius: 50%; cursor: pointer; font-size: 24px; box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+            display: flex; align-items: center; justify-content: center; transition: 0.3s;
+        }
+        #btn-log:hover { background: var(--primary); transform: scale(1.1); }
+
+/* PULSANTE BILANCIO */
+#btn-budget {
+    position: absolute; bottom: 30px; left: 30px; z-index: 2000;
+    background: var(--money); color: white; border: none; width: 55px; height: 55px;
+    border-radius: 50%; cursor: pointer; font-size: 24px; box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+    display: flex; align-items: center; justify-content: center; transition: 0.3s;
+}
+#btn-budget:hover { transform: scale(1.1); background: #219150; }
+
+/* DRAWER BILANCIO CORRETTO */
+#budget-drawer { 
+    left: 30px; 
+    right: auto; 
+    transform: none; 
+    height: 80vh; /* Ridotto per non uscire dallo schermo */
+    width: 380px; 
+    border-right: 6px solid var(--money); 
+    max-height: 90vh; /* Sicurezza extra */
+    overflow-y: auto; /* Permette lo scroll se i contenuti eccedono */
+}
+#budget-log { flex: 1; overflow-y: auto; font-size: 12px; background: #f9f9f9; padding: 10px; border-radius: 8px; border: 1px solid #eee; }
+.log-econ-entry { padding: 5px 0; border-bottom: 1px dashed #ccc; display: flex; justify-content: space-between; }
+#home-screen {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /* Questo è il gradiente statico che avevi prima */
+    background: linear-gradient(135deg, #1a252f 0%, #2c3e50 100%);
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    text-align: center;
+}
+
+
+.game-logo { font-size: 80px; letter-spacing: 15px; margin: 0; color: #ecf0f1; text-shadow: 0 10px 20px rgba(0,0,0,0.5); }
+.menu-buttons { margin-top: 50px; display: flex; flex-direction: column; gap: 15px; align-items: center; }
+.btn-main { padding: 15px 40px; font-size: 20px; background: var(--money); border: none; color: white; border-radius: 50px; cursor: pointer; transition: 0.3s; }
+.btn-main:hover { transform: scale(1.05); box-shadow: 0 0 20px var(--money); }
+.modal { display: none; position: fixed; z-index: 10000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); }
+.modal-content { background: white; color: #333; margin: 10% auto; padding: 30px; border-radius: 15px; width: 50%; text-align: left; }
+#save-list-container { margin-top: 30px; background: rgba(255,255,255,0.1); padding: 15px; border-radius: 10px; width: 300px; }
+    </style>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import { getFirestore, doc, onSnapshot, setDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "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",
+    authDomain: "tabularasa-dbd00.firebaseapp.com",
+    projectId: "tabularasa-dbd00",
+    storageBucket: "tabularasa-dbd00.appspot.com",
+    messagingSenderId: "595641616502",
+    appId: "1:595641616502:web:293ecd662e11d0df007757"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // Rendiamo le funzioni accessibili al resto del codice
+  window.db = db;
+  window.setDoc = setDoc;
+  window.dbDoc = doc(db, "game", "world_state");
+
+  // ASCOLTATORE IN TEMPO REALE
+  // Questo aggiorna la mappa di tutti quando qualcuno cambia qualcosa
+  onSnapshot(window.dbDoc, (snapshot) => {
+      if (snapshot.exists()) {
+          const data = snapshot.data();
+          // Sincronizza Mappa
+          if (data.ownership) {
+              regionOwnership = data.ownership;
+              if(window.updateMapColors) window.updateMapColors();
+          }
+          // Sincronizza Eventi Mondiali
+          if (data.lastEvent && (!globalEventLog.length || data.lastEvent.id !== globalEventLog[globalEventLog.length-1].id)) {
+              globalEventLog.push(data.lastEvent);
+              showEvent(data.lastEvent.title, data.lastEvent.text); // Mostra a tutti!
+              updateLogUI();
+          }
+      }
+  });
+</script>
+</head>
+<body>
+<div id="home-screen">
+    <div class="home-content">
+        <h1 class="game-logo">TABULA RASA</h1>
+        <p class="game-subtitle">Il destino del mondo è nelle tue mani</p>
+        
+        <div class="menu-buttons">
+                <button onclick="startNewGame()" class="btn-main">Giocatore Singolo</button>
+                <button onclick="openLobby()" class="btn-sub" style="background:#8e44ad; color:white; border:none;">Multiplayer</button>
+                <button onclick="toggleHowTo()" class="btn-sub">Come si Gioca</button>
+                <h4>Partite Salvate</h4>
+                <div id="save-slots"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="howto-modal" class="modal">
+    <div class="modal-content">
+        <h3>Manuale di Strategia</h3>
+        <p><strong>Obiettivo:</strong> Gestisci la tua nazione, espandi i confini e mantieni l'equilibrio economico.</p>
+        <ul>
+            <li><strong>Economia:</strong> Ogni regione ha un valore (1-6). Le sanzioni dell'AI riducono il tuo introito al secondo (M/SEC).</li>
+            <li><strong>Costi:</strong> Ogni azione diplomatica o militare ha un costo immediato scalato dal portafoglio.</li>
+            <li><strong>Dazi:</strong> L'AI può colpire il tuo mercato con dazi (-10%) o embargo (-60%).</li>
+        </ul>
+        <button onclick="toggleHowTo()">Chiudi</button>
+    </div>
+</div>
+
+<div id="info-box"></div>
+
+<button id="btn-budget" title="Bilancio Nazionale" onclick="openDrawer(event, 'budget-drawer')">💰</button>
+
+<div id="budget-drawer" class="drawer">
+    <h3 style="margin:0 0 15px 0">Ministero dell'Economia</h3>
+    
+    <div class="econ-card">
+        <small>PORTAFOGLIO STATALE</small>
+        <span class="econ-val" id="b-portfolio">0.00 M€</span>
+    </div>
+    
+    <div class="econ-card">
+        <small>INDICE DI CRESCITA (M/SEC)</small>
+        <span class="econ-val" id="b-rate">0.00</span>
+    </div>
+
+    <div style="height: 180px; margin-bottom: 15px;">
+        <canvas id="incomeChart"></canvas>
+    </div>
+
+    <div id="budget-log">
+        <strong style="font-size: 11px; color: #666;">REGISTRO TRANSAZIONI</strong>
+        <div id="econ-entries"></div>
+    </div>
+</div>
+
+<div id="main-toolbar">
+    <button class="btn-tool" style="position:relative" onclick="openDrawer(event, 'chat-drawer'); clearDiplomacyBadge();">
+        💬 Diplomazia <div id="diplomacy-badge"></div>
+    </button>
+    <button id="btn-orders" class="btn-tool" onclick="openDrawer(event, 'action-drawer')">📝 Ordini</button>
+    <button class="btn-tool" onclick="openDrawer(event, 'time-drawer')">⏳ Tempo</button>
+    <button class="btn-tool" style="background:var(--advisor)" onclick="openDrawer(event, 'advisor-drawer')">📜 Advisor</button>
+    <button onclick="saveGame()" title="Salva e Esci" style="background: var(--danger)">💾</button>
+</div>
+
+<div id="log-drawer" class="drawer">
+    <h3 style="margin:0 0 10px 0">Archivio Storico Mondiale</h3>
+    <div id="log-content">
+        <p style="color:#888; font-style:italic;">Nessun evento registrato.</p>
+    </div>
+</div>
+
+<button id="btn-log" title="Archivio Storico" onclick="openDrawer(event, 'log-drawer')">📜</button>
+
+<div id="chat-drawer" class="drawer">
+    <div id="chat-home">
+        <h3 style="margin:0 0 10px 0">Diplomazia Mondiale</h3>
+        <input type="text" id="nation-search" placeholder="Cerca nazione..." onkeyup="filterNations()" style="width:100%; padding:10px; border-radius:8px; border:1px solid #ccc; box-sizing:border-box;">
+        <div id="chat-list" style="height:55vh; overflow-y:auto; margin-top:10px;"></div>
+    </div>
+    <div id="chat-window" style="display:none; flex-direction:column; height:100%;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+            <button onclick="backToNations()">← Lista</button>
+            <strong id="active-leader-name">Leader</strong>
+        </div>
+        <div id="messages-box"></div>
+        <div style="display:flex; gap:5px; margin-top:10px;">
+            <input id="chat-input" style="flex:1; padding:10px; border-radius:8px; border:1px solid #ccc;" placeholder="Invia messaggio...">
+            <button onclick="sendDiplomacy()" style="padding:10px; background:var(--primary); color:white; border:none; border-radius:8px;">Invia</button>
+        </div>
+    </div>
+</div>
+
+<div id="action-drawer" class="drawer">
+    <h3 style="margin:0 0 5px 0">Sala Operativa</h3>
+    <p style="font-size:11px; color:#666; margin-bottom:10px;">Le truppe vengono generate solo se citi la mobilitazione.</p>
+    <textarea id="action-input" style="width:100%; height:80px; padding:10px; border-radius:8px; border:1px solid #ccc; box-sizing: border-box;" placeholder="Descrivi i tuoi ordini..."></textarea>
+    <div id="action-queue" style="margin-top:10px; display:flex; flex-wrap:wrap; gap:5px;"></div>
+    <button onclick="queueAction()" style="margin-top:10px; width:100%; padding:12px; background:var(--primary); color:white; border:none; border-radius:8px; font-weight:bold;">Pianifica</button>
+</div>
+
+<div id="time-drawer" class="drawer">
+    <h3 style="margin:0 0 10px 0">Avanzamento Temporale</h3>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <button class="btn-tool" onclick="processTurn('1 settimana')">1 Settimana</button>
+        <button class="btn-tool" onclick="processTurn('1 mese')">1 Mese</button>
+        <button class="btn-tool" onclick="processTurn('3 mesi')">3 Mesi</button>
+        <button class="btn-tool" onclick="processTurn('6 mesi')">6 Mesi</button>
+    </div>
+</div>
+
+<div id="lobby-screen">
+    <div class="lobby-box">
+        <h2>Sala Strategica Multiplayer</h2>
+        <p>Codice Partita: <strong id="lobby-code-display" style="color:var(--advisor); font-family:monospace; font-size:18px;">...</strong></p>
+        <div id="players-list" style="margin: 20px 0; text-align:left;">
+            </div>
+        <div id="lobby-controls">
+            <input type="text" id="join-code-input" placeholder="Inserisci codice partita" style="padding:10px; width:60%;">
+            <button onclick="joinGame()" class="btn-tool" style="background:var(--primary)">Unisciti</button>
+            <br><br>
+            <button onclick="createGame()" class="btn-main">Crea Nuova</button>
+        </div>
+        <div id="lobby-start-btn" style="display:none; margin-top:20px;">
+            <p>Seleziona la tua nazione sulla mappa per iniziare.</p>
+            <button onclick="closeLobbyAndPick()" class="btn-main">Vai alla Mappa</button>
+        </div>
+    </div>
+</div>
+
+<div id="waiting-screen">
+    <h2>Attesa Sincronizzazione...</h2>
+    <p>I leader mondiali stanno prendendo decisioni.</p>
+    <div id="waiting-status" style="margin-top:20px; font-family:monospace; color:#ccc;"></div>
+</div>
+
+<div id="advisor-drawer" class="drawer">
+    <h3 style="margin:0 0 10px 0">Advisor di Stato</h3>
+    <div id="advisor-content" style="flex:1; overflow-y:auto; background:rgba(0,0,0,0.03); padding:10px; border-radius:8px; font-size:13px; margin-bottom:10px;">
+        Eccellenza, lo Stato Maggiore è a sua disposizione.
+    </div>
+    <div style="display:flex; gap:5px;">
+        <input id="advisor-input" style="flex:1; padding:10px; border-radius:8px; border:1px solid #ccc;" placeholder="Chiedi consiglio...">
+        <button onclick="askAdvisor()" style="padding:10px; background:var(--advisor); color:white; border:none; border-radius:8px;">Invia</button>
+    </div>
+</div>
+
+<div id="players-sidebar">
+    <h4>Giocatori Online</h4>
+    <div id="sidebar-list"></div>
+</div>
+
+<div id="event-sidebar"></div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* ================= CONFIGURAZIONE & STATO ================= */
+const API_KEY = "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";
+let playerNation = null;
+let pendingActions = [];
+let regionOwnership = {}; 
+let globalGeodata = {}; 
+let chatData = {};
+let eventQueue = [];
+let globalEventLog = [];
+let isAIDoingTurn = false;
+let geoLayer; // DICHIARATA UNA SOLA VOLTA QUI
+let activeChatISO = null; 
+let unreadMessages = 0;
+let balance = 0;
+let incomeRate = 0;
+let incomeHistory = [0]; 
+let timeLabels = ["Inizio"];
+let econChart;
+let incomeMultiplier = 1.0; // Per gestire i bonus %
+let hoveredRegionName = null; // Memorizza il nome della regione sotto il mouse
+// --- VARIABILI MULTIPLAYER ---
+let gun;
+let gameID = null;
+let myPeerID = Math.random().toString(36).substr(2, 9);
+let isMultiplayer = false;
+let isHost = false; 
+let connectedPlayers = {}; // { peerID: { nation: "ITA", ready: false, orders: "..." } }
+let turnCounter = 0;
+
+// --- BUDGET INIZIALE (FIX CRITICO) ---
+const minB = 35000;   // Milioni €
+const maxB = 250000;  // Milioni €
+
+
+// Genera un livello di ricchezza deterministico 1-6 basato sull'ID della regione
+function getWealthLevel(sid) {
+    const hash = sid.split('').reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a; }, 0);
+    return (Math.abs(hash) % 6) + 1;
+}
+
+// Inizializza il grafico Chart.js
+function initChart() {
+    const ctx = document.getElementById('incomeChart').getContext('2d');
+    econChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: timeLabels,
+            datasets: [{
+                label: 'M/SEC',
+                data: incomeHistory,
+                borderColor: '#27ae60',
+                backgroundColor: 'rgba(39, 174, 96, 0.1)',
+                fill: true, tension: 0.3
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    });
+}
+
+// Aggiunge una nota nel registro economico
+function addEconLog(text, value) {
+    const container = document.getElementById('econ-entries');
+    const entry = document.createElement('div');
+    entry.className = 'log-econ-entry';
+    entry.innerHTML = `<span>${text}</span> <strong style="color:${value >= 0 ? 'green' : 'red'}">${value > 0 ? '+' : ''}${value}</strong>`;
+    container.prepend(entry);
+}
+
+const activePins = L.layerGroup();
+
+const isoTranslations = {"AFG":"Afghanistan","ALB":"Albania","DZA":"Algeria","AND":"Andorra","AGO":"Angola","ATG":"Antigua e Barbuda","ARG":"Argentina","ARM":"Armenia","AUS":"Australia","AUT":"Austria","AZE":"Azerbaigian","BHS":"Bahamas","BHR":"Bahrein","BGD":"Bangladesh","BRB":"Barbados","BLR":"Bielorussia","BEL":"Belgio","BLZ":"Belize","BEN":"Benin","BTN":"Bhutan","BOL":"Bolivia","BIH":"Bosnia ed Erzegovina","BWA":"Botswana","BRA":"Brasile","BRN":"Brunei","BGR":"Bulgaria","BFA":"Burkina Faso","BDI":"Burundi","KHM":"Cambogia","CMR":"Camerun","CAN":"Canada","CPV":"Capo Verde","CAF":"Rep. Centrafricana","TCD":"Ciad","CHL":"Cile","CHN":"Cina","COL":"Colombia","COM":"Comore","COG":"Congo","COD":"Rep. Dem. del Congo","CRI":"Costa Rica","HRV":"Croazia","CUB":"Cuba","CYP":"Cipro","CZE":"Repubblica Ceca","DNK":"Danimarca","DJI":"Gibuti","DMA":"Dominica","DOM":"Repubblica Dominicana","ECU":"Ecuador","EGY":"Egitto","SLV":"El Salvador","GNQ":"Guinea Equatoriale","ERI":"Eritrea","EST":"Estonia","ETH":"Etiopia","FJI":"Figi","FIN":"Finlandia","FRA":"Francia","GAB":"Gabon","GMB":"Gambia","GEO":"Georgia","DEU":"Germania","GHA":"Ghana","GRC":"Grecia","GRD":"Grenada","GTM":"Guatemala","GIN":"Guinea","GNB":"Guinea-Bissau","GUY":"Guyana","HTI":"Haiti","HND":"Honduras","HUN":"Ungheria","ISL":"Islanda","IND":"India","IDN":"Indonesia","IRN":"Iran","IRQ":"Iraq","IRL":"Irlanda","ISR":"Israele","ITA":"Italia","CIV":"Costa d'Avorio","JAM":"Giamaica","JPN":"Giappone","JOR":"Giordania","KAZ":"Kazakistan","KEN":"Kenya","KIR":"Kiribati","KWT":"Kuwait","KGZ":"Kirghizistan","LAO":"Laos","LVA":"Lettonia","LBN":"Libano","LSO":"Lesotho","LBR":"Liberia","LBY":"Libia","LIE":"Liechtenstein","LTU":"Lituania","LUX":"Lumsemburgo","MKD":"Macedonia del Nord","MDG":"Madagascar","MWI":"Malawi","MYS":"Malesia","MDV":"Maldive","MLI":"Mali","MLT":"Malta","MHL":"Isole Marshall","MRT":"Mauritania","MUS":"Mauritius","MEX":"Messico","FSM":"Micronesia","MDA":"Moldavia","MCO":"Monaco","MNG":"Mongolia","MNE":"Montenegro","MAR":"Marocco","MOZ":"Mozambico","MMR":"Birmania","NAM":"Namibia","NRU":"Nauru","NPL":"Nepal","NLD":"Paesi Bassi","NZL":"Nuova Zelanda","NIC":"Nicaragua","NER":"Niger","NGA":"Nigeria","PRK":"Corea del Nord","NOR":"Norvegia","OMN":"Oman","PAK":"Pakistan","PLW":"Palau","PAN":"Panama","PNG":"Papua Nuova Guinea","PRY":"Paraguay","PER":"Perù","PHL":"Filippine","POL":"Polonia","PRT":"Portogallo","QAT":"Qatar","ROU":"Romania","RUS":"Russia","RWA":"Ruanda","KNA":"Saint Kitts e Nevis","LCA":"Santa Lucia","VCT":"Saint Vincent e Grenadine","WSM":"Samoa","SMR":"San Marino","STP":"Sao Tome e Principe","SAU":"Arabia Saudita","SEN":"Senegal","SRB":"Serbia","SYC":"Seychelles","SLE":"Sierra Leone","SGP":"Singapore","SVK":"Slovacchia","SVN":"Slovenia","SLB":"Isole Salomone","SOM":"Somalia","ZAF":"Sudafrica","KOR":"Corea del Sud","SSD":"Sudan del Sud","ESP":"Spagna","LKA":"Sri Lanka","SDN":"Sudan","SUR":"Suriname","SWZ":"Swaziland","SWE":"Svezia","CHE":"Svizzera","SYR":"Siria","TWN":"Taiwan","TJK":"Tagikistan","TZA":"Tanzania","THA":"Thailandia","TLS":"Timor Est","TGO":"Togo","TON":"Tonga","TTO":"Trinidad e Tobago","TUN":"Tunisia","TUR":"Turchia","TKM":"Turkmenistan","TUV":"Tuvalu","UGA":"Uganda","UKR":"Ucraina","ARE":"Emirati Arabi Uniti","GBR":"Regno Unito","USA":"Stati Uniti d'America","URY":"Uruguay","UZB":"Uzbekistan","VUT":"Vanuatu","VAT":"Città del Vaticano","VEN":"Venezuela","VNM":"Vietnam","YEM":"Yemen","ZMB":"Zambia","ZWE":"Zimbabwe"};
+
+/* ================= INIZIALIZZAZIONE MAPPA ================= */
+const map = L.map('map', { center: [20, 0], zoom: 3, attributionControl: false }).addLayer(activePins);
+
+// INCOLLA QUI:
+const countryLabelsLayer = L.layerGroup().addTo(map);
+
+/* ================= LOGICA INTERFACCIA (FIX ERRORI) ================= */
+
+// Funzione principale per aprire/chiudere i drawer
+// --- INTERFACCIA UTENTE AGGIORNATA ---
+function openDrawer(e, id) {
+    if (e) e.stopPropagation(); 
+    if (isAIDoingTurn) return;
+    
+    const target = document.getElementById(id);
+    const isOpen = target.style.display === 'flex';
+    
+    document.querySelectorAll('.drawer').forEach(d => d.style.display = 'none');
+    
+    if (!isOpen) {
+        target.style.display = 'flex';
+        // SE APRIAMO IL TEMPO, CONTROLLIAMO SE SIAMO IN MP
+        if (id === 'time-drawer') updateTimeDrawerUI();
+    }
+}
+
+function updateTimeDrawerUI() {
+    const drawer = document.getElementById('time-drawer');
+    
+    if (isMultiplayer) {
+        if (isHost) {
+            // UI HOST: Ha i bottoni per far avanzare il tempo
+            drawer.innerHTML = `
+                <h3 style="margin:0 0 10px 0; color:#f39c12">Sala Controllo Host</h3>
+                <p style="font-size:11px;">Hai il controllo del tempo. Attendi che i giocatori siano pronti.</p>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                    <button class="btn-tool" onclick="processTurn('1 mese')">Avvia 1 Mese</button>
+                    <button class="btn-tool" onclick="processTurn('3 mesi')">Avvia 3 Mesi</button>
+                </div>
+                <hr>
+                <div id="players-ready-list"></div>
+            `;
+        } else {
+            // UI CLIENT: Ha solo il tasto per inviare ordini
+            drawer.innerHTML = `
+                <div style="text-align:center; width:100%">
+                    <h3 style="margin:0 0 10px 0; color:var(--advisor)">Turno Sincronizzato</h3>
+                    <p style="font-size:12px; color:#666; margin-bottom:15px;">
+                        Pianifica i tuoi ordini nel pannello "Ordini". Quando hai finito, conferma qui sotto.
+                    </p>
+                    <button class="btn-main" style="width:100%; font-size:16px;" onclick="processTurn('multi')">
+                        ✅ CONFERMA E INVIA ORDINI
+                    </button>
+                </div>
+            `;
+        }
+    } else {
+        // UI SINGLEPLAYER (Codice originale)
+        // ...
+    }
+}
+
+// Funzione per pulire il badge delle notifiche
+function clearDiplomacyBadge() {
+    unreadMessages = 0;
+    document.getElementById('diplomacy-badge').style.display = 'none';
+}
+
+// Chiusura automatica cliccando sulla mappa
+map.on('click', () => {
+    if (!isAIDoingTurn && eventQueue.length === 0) {
+        document.querySelectorAll('.drawer').forEach(d => d.style.display = 'none');
+    }
+});
+
+/* ================= INIZIALIZZAZIONE STRATI MAPPA ================= */
+
+function getNationName(iso) {
+    if (!iso || /^\d+$/.test(iso)) return iso;
+    return isoTranslations[iso] || iso;
+}
+
+/* ================= CARICAMENTO MAPPA E LOGICA INTERATTIVA ================= */
+fetch('map.json')
+    .then(r => r.json())
+    .then(data => {
+        geoLayer = L.geoJson(data, {
+            style: f => ({ fillColor: "#ccc", fillOpacity: 0.8, color: "#333", weight: 0.4 }),
+            onEachFeature: (f, l) => {
+                const sid = f.properties.shapeID;
+                const iso = f.properties.shapeGroup;
+                const sname = f.properties.shapeName || "Provincia";
+                
+                // Mappatura nomi-ID per l'AI
+                if(sname && sid) globalGeodata[sname.toLowerCase()] = sid;
+                if(!regionOwnership[sid]) regionOwnership[sid] = iso;
+
+                l.on({
+                    mouseover: (e) => {
+    const ownerISO = regionOwnership[sid];
+    const fullNationName = isoTranslations[ownerISO] || ownerISO; 
+    const wealth = getWealthLevel(sid);
+    const box = document.getElementById('info-box');
+    
+    // AGGIUNTA: Memorizziamo il nome per la copia
+    hoveredRegionName = sname; 
+
+    box.innerHTML = `
+        <strong style="color:var(--primary)">${fullNationName}</strong><br>
+        <span>${sname}</span><br> 
+        <small>💰 Ricchezza Territoriale: ${wealth}/6</small><br>
+        <span class="id-badge">${sid}</span>
+    `;
+    box.style.display = 'block';
+    e.target.setStyle({ weight: 2, color: 'white' });
+},
+                    mouseout: (e) => {
+                        document.getElementById('info-box').style.display = 'none';
+                        e.target.setStyle({ weight: 0.4, color: '#333' });
+                    },
+                    click: (e) => {
+    // --- BLOCCO MULTIPLAYER: Controllo duplicati ---
+    if (isMultiplayer) {
+        // Controlla se qualcun altro ha GIÀ preso questa nazione
+        let isTaken = false;
+        Object.values(connectedPlayers).forEach(p => {
+            if (p.nation === iso && p.peerID !== myPeerID) isTaken = true;
+        }); 
+        if (isTaken) {
+            // Crea un alert modale o un toast rosso
+            showToast(`⛔ ERRORE: ${getNationName(iso)} è già stata scelta da un altro giocatore!`, 'danger');
+            return; // Blocca tutto
+        }
+    }
+    // -----------------------------------
+
+    if(!playerNation) {
+        playerNation = iso;
+        document.getElementById('event-sidebar').innerHTML = "";
+        document.getElementById('event-sidebar').style.display = "none";
+
+        
+        // IMPORTANTE: Aggiorna subito lo status multiplayer per bloccarla agli altri
+        if(isMultiplayer) {
+            updateMyStatus(null, false);
+            alert("Nazione bloccata! Attendi che tutti abbiano scelto.");
+        }
+                            balance = (Math.random() * (maxB - minB) + minB) + (Math.random() * 900);
+                            const regionsCount = Object.values(regionOwnership).filter(v => v === playerNation).length;
+// Calcolo calibrato: 
+// 2.0 + (una frazione basata sul numero di regioni possedute, max +2.0)
+// Questo assicura che anche piccoli stati partano da 2.0 e grandi potenze arrivino verso i 4.0
+                            let calculatedRate = 2.0 + (regionsCount / 100); 
+
+// Cap al massimo di 4.0 per l'inizio partita
+                            if (calculatedRate > 4.0) calculatedRate = 4.0;
+
+incomeRate = parseFloat(calculatedRate.toFixed(2));
+                            // FIX GRAFICO: Inizializza con il valore corrente invece di 0
+                            incomeHistory = [incomeRate]; 
+                            timeLabels = ["Inizio"];
+
+                            initChart();
+                            addEconLog("Riserve Auree Iniziali", Math.floor(balance));
+                            setInterval(updateEconomy, 1000);
+                            buildChatList(); 
+                            updateMapColors();
+                            alert(`Controllo assunto: ${getNationName(iso)}\nBudget Iniziale: ${Math.floor(balance).toLocaleString()} M€`);
+                        }
+                    }
+                });
+            }
+        }).addTo(map);
+
+        updateMapColors();
+    });
+
+const nationColorCache = {};
+function updateMapColors() {
+    if(!geoLayer) return;
+    geoLayer.eachLayer(l => {
+        const sid = l.feature.properties.shapeID;
+        const ownerISO = regionOwnership[sid];
+        
+        let color = "rgba(200, 200, 200, 0.3)";
+        if (ownerISO) {
+            let hash = 0;
+            for (let i = 0; i < ownerISO.length; i++) {
+                hash = ownerISO.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            
+            // 1. Tonalità basata sull'Angolo Aureo (distribuzione uniforme)
+            const hue = Math.abs((hash * 137.508 + 50) % 360);
+            
+            const variant = Math.abs(hash) % 6;
+            let sat, lig;
+            
+            switch(variant) {
+                case 0: sat = "80%"; lig = "70%"; break; // Vivido
+                case 1: sat = "80%"; lig = "70%"; break; // Pastello chiaro
+                case 2: sat = "20%"; lig = "35%"; break; // Scuro intenso
+                case 3: sat = "85%"; lig = "45%"; break; // Opaco medio
+                case 4: sat = "100%"; lig = "65%"; break; // Neon
+                case 5: sat = "100%"; lig = "80%"; break; // Grigio-Satinato
+            }
+            
+            color = `hsl(${hue}, ${sat}, ${lig})`;
+        }
+        
+        l.setStyle({ 
+            fillColor: color,
+            fillOpacity: 0.8, 
+            color: "#222", 
+            weight: 0.4
+        });
+    });
+    saveToFirebase();
+}
+ async function saveToFirebase(newEvent = null) {
+    if (window.dbDoc && window.setDoc && playerNation) {
+        const payload = { 
+            ownership: regionOwnership,
+            lastUpdate: new Date().getTime()
+        };
+        
+        // Se c'è un nuovo evento, lo inviamo al cloud per tutti
+        if (newEvent) {
+            payload.lastEvent = {
+                ...newEvent,
+                id: Math.random().toString(36).substr(2, 9) // ID univoco per evitare duplicati
+            };
+        }
+
+        try {
+            await window.setDoc(window.dbDoc, payload, { merge: true });
+        } catch (e) { console.error("Errore Cloud:", e); }
+    }
+}
+/* ================= LOGICA HOME E SALVATAGGI (TABULA RASA) ================= */
+
+window.startNewGame = function() {
+    localStorage.removeItem('paxHistoriaSave');
+    location.reload();
+    showEvent("Benvenuto su Tabula Rasa", "Il mondo è una Tabula Rasa. Clicca sulla nazione che desideri guidare per assumere il potere.", true);
+
+};
+
+// 2. Sistema di Salvataggio
+function saveGame() {
+    if(!playerNation) return alert("Devi prima assumere il controllo di una nazione!");
+    
+    const saveData = {
+        playerNation: playerNation,
+        balance: balance,
+        incomeRate: incomeRate,
+        regionOwnership: regionOwnership,
+        globalEventLog: globalEventLog,
+        incomeHistory: incomeHistory,
+        timeLabels: timeLabels,
+        date: new Date().toLocaleString()
+    };
+    
+    localStorage.setItem('tabula_rasa_save', JSON.stringify(saveData));
+    alert("Progresso salvato. Verrai riportato alla Home.");
+    location.reload(); 
+}
+
+// 3. Caricamento Partita
+function loadGame() {
+    const rawData = localStorage.getItem('tabula_rasa_save');
+    if(!rawData) return alert("Nessun salvataggio trovato.");
+    
+    const data = JSON.parse(rawData);
+    
+    // Ripristino variabili globali
+    playerNation = data.playerNation;
+    balance = data.balance;
+    incomeRate = data.incomeRate;
+    regionOwnership = data.regionOwnership;
+    globalEventLog = data.globalEventLog || [];
+    incomeHistory = data.incomeHistory || [incomeRate];
+    timeLabels = data.timeLabels || ["Inizio"];
+    
+    // UI Update
+    document.getElementById('home-screen').style.display = 'none';
+    initChart();
+    updateMapColors();
+    setInterval(updateEconomy, 1000);
+    buildChatList();
+    
+    alert("Salvataggio caricato: " + getNationName(playerNation));
+}
+
+window.toggleHowTo = function() {
+    const p = document.getElementById('how-to-play');
+    p.style.display = p.style.display === 'none' ? 'block' : 'none';
+};
+
+// Inizializzazione automatica all'apertura della pagina
+window.addEventListener('load', () => {
+    refreshSaveSlots();
+});
+
+// Funzione dedicata per poter aggiornare la lista dopo l'eliminazione
+function refreshSaveSlots() {
+    const save = localStorage.getItem('tabula_rasa_save');
+    const container = document.getElementById('save-slots');
+    
+    if(save) {
+        const data = JSON.parse(save);
+        container.innerHTML = `
+            <div id="save-card" style="background:rgba(255,255,255,0.1); padding:10px; border-radius:8px; border:1px solid var(--money); position:relative;">
+                <small>Ultima Partita:</small><br>
+                <strong>${getNationName(data.playerNation)}</strong><br>
+                <small>${data.date}</small><br>
+                <div style="display:flex; gap:5px; margin-top:8px;">
+                    <button onclick="loadGame()" class="btn-sub" style="flex:3; cursor:pointer;">Carica</button>
+                    <button onclick="deleteSave()" class="btn-sub" style="flex:1; background:var(--danger); color:white; border:none; border-radius:4px; cursor:pointer;" title="Elimina">🗑️</button>
+                </div>
+            </div>`;
+    } else {
+        container.innerHTML = "<p style='opacity:0.6'>Nessuna partita salvata</p>";
+    }
+}
+
+// Nuova funzione per eliminare il file dal localStorage
+function deleteSave() {
+    if(confirm("Sei sicuro di voler eliminare definitivamente questo mondo salvato?")) {
+        localStorage.removeItem('tabula_rasa_save');
+        refreshSaveSlots(); // Aggiorna la UI della home
+    }
+}
+
+// Definizione dello stato economico globale (se non dichiarata altrove)
+let currentEcoState = 'ok'; 
+
+function updateEconomy() {
+    // 1. AGGIORNAMENTO PORTAFOGLIO: Aggiunge l'intero rateo ogni secondo (1 unità = 1 Milione)
+    balance += incomeRate; 
+    
+    // Aggiornamento UI
+    document.getElementById('b-portfolio').innerText = `${Math.floor(balance).toLocaleString()} M€`;
+    document.getElementById('b-rate').innerText = `${parseFloat(incomeRate).toFixed(2)} M/SEC`;
+
+    // 2. GESTIONE SOGLIE DI CRISI (Valori in Milioni)
+    if (balance >= 15000) {
+        currentEcoState = 'ok';
+    }
+
+    // CRISI LIQUIDITÀ: Sotto i 15.000 Milioni
+    if (balance < 15000 && balance >= 8000 && currentEcoState !== 'liquidity') {
+        currentEcoState = 'liquidity';
+        showToast("⚠️ CRISI LIQUIDITÀ: Riserve sotto 15.000 M€", "warning");
+    }
+    // ALLARME FALLIMENTO: Sotto gli 8.000 Milioni
+    else if (balance < 8000 && balance >= 3000 && currentEcoState !== 'fail') {
+        currentEcoState = 'fail';
+        showToast("🔥 ALLARME FALLIMENTO: Riserve sotto 8.000 M€", "negative");
+    }
+    // DEFAULT NAZIONALE: Sotto i 3.000 Milioni
+    else if (balance < 3000 && balance >= -2000 && currentEcoState !== 'default') {
+        currentEcoState = 'default';
+        showToast("☠️ DEFAULT NAZIONALE: Sotto 3.000 M€! Applica Austerity!", "critical");
+    }
+    // BANCAROTTA TOTALE: Sotto i -2.000 Milioni (Debito profondo)
+    else if (balance < -2000 && currentEcoState !== 'dead') {
+        currentEcoState = 'dead';
+        showToast("❌ BANCAROTTA TOTALE: Ordini bloccati.", "critical");
+    }
+
+    // 3. SICUREZZA INTERFACCIA: Gestione pulsante ordini (ID: btn-orders)
+    const btnOrders = document.getElementById('btn-orders');
+    if (btnOrders) {
+        if (currentEcoState === 'dead') {
+            btnOrders.disabled = true;
+            btnOrders.style.opacity = "0.3";
+            btnOrders.title = "BLOCCATO: Debito eccessivo";
+        } else {
+            btnOrders.disabled = false;
+            btnOrders.style.opacity = "1";
+            btnOrders.title = "Ordini";
+        }
+    }
+}
+
+/* ================= DIPLOMAZIA ================= */
+function buildChatList() {
+    const list = document.getElementById('chat-list');
+    const validISOs = Object.keys(isoTranslations).filter(iso => iso !== playerNation);
+    
+    // Identifica le nazioni umane
+    const humanPlayers = Object.values(connectedPlayers).filter(p => p.nation && p.nation !== "Spettatore" && p.nation !== playerNation);
+    const humanISOs = humanPlayers.map(p => p.nation);
+
+    let html = "";
+
+    // 1. SEZIONE GIOCATORI UMANI (Sempre visibile in alto)
+    if (humanISOs.length > 0) {
+        html += `<div style="padding:8px 10px; font-size:12px; color:white; background:#8e44ad; font-weight:bold; letter-spacing:1px; margin-bottom:5px; border-radius:4px;">🌐 GIOCATORI REALI</div>`;
+        
+        humanISOs.forEach(iso => {
+            // Cerca se ci sono messaggi non letti in chatData
+            const hasUnread = chatData[iso] && chatData[iso].some(m => m.unread);
+            html += renderNationItem(iso, hasUnread, true); // true indica "è umano"
+        });
+    }
+
+    // 2. SEZIONE INTELLIGENZA ARTIFICIALE
+    html += `<div style="padding:8px 10px; font-size:12px; color:white; background:#2980b9; font-weight:bold; letter-spacing:1px; margin-top:10px; margin-bottom:5px; border-radius:4px;">🤖 GOVERNI AI</div>`;
+
+    // Filtra e mostra AI
+    const aiISOs = validISOs.filter(iso => !humanISOs.includes(iso));
+    
+    // Ordina: prima quelli con cui hai chat attiva (favorites), poi gli altri
+    const activeAI = aiISOs.filter(iso => chatData[iso] && chatData[iso].length > 0);
+    const otherAI = aiISOs.filter(iso => !chatData[iso] || chatData[iso].length === 0);
+
+    activeAI.forEach(iso => html += renderNationItem(iso, chatData[iso].some(m => m.unread), false));
+    otherAI.forEach(iso => html += renderNationItem(iso, false, false));
+
+    list.innerHTML = html;
+}
+
+// Funzione Helper aggiornata per stile
+function renderNationItem(iso, hasUnread, isHuman) {
+    const borderCol = isHuman ? '#8e44ad' : '#eee';
+    const bgCol = isHuman ? 'rgba(142, 68, 173, 0.1)' : 'white';
+    
+    return `
+        <div class="nation-item" style="padding:12px; border-bottom:1px solid ${borderCol}; background:${bgCol}; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="startChat('${iso}')">
+            <div>
+                <span style="font-weight:bold;">${isoTranslations[iso]}</span>
+                ${isHuman ? '<small style="display:block; font-size:10px; color:#666;">Canale Diretto P2P</small>' : ''}
+            </div>
+            ${hasUnread ? '<div style="width:10px; height:10px; background:var(--danger); border-radius:50%; box-shadow:0 0 5px red;"></div>' : ''}
+        </div>
+    `;
+}
+
+// --- CORREZIONE FUNZIONI HOME ---
+window.showModeSelection = function() {
+    document.getElementById('start-screen').style.display = 'none';
+    document.getElementById('mode-selection-screen').style.display = 'flex';
+}; // <-- Questa chiusura mancava!
+
+window.showMultiplayerMenu = function() {
+    document.getElementById('mode-selection-screen').style.display = 'none';
+    document.getElementById('lobby-screen').style.display = 'flex';
+    // Pulizia lobby
+    document.getElementById('join-code-input').value = '';
+    document.getElementById('lobby-player-list').innerHTML = '';
+};
+
+window.startSinglePlayer = function() {
+    isMultiplayer = false;
+    document.getElementById('mode-selection-screen').style.display = 'none';
+    showEvent("Benvenuto", "Seleziona la tua nazione sulla mappa per iniziare la cronaca.", true);
+};
+
+// MODIFICA INVIO MESSAGGI (Human P2P vs AI LLM)
+window.sendDiplomacy = async function() {
+    const input = document.getElementById('chat-input');
+    const msg = input.value.trim(); 
+    if(!msg) return;
+    
+    // Aggiungi subito il messaggio alla TUA chat locale
+    if(!chatData[activeChatISO]) chatData[activeChatISO] = [];
+    chatData[activeChatISO].push({role:"user", content:msg});
+    input.value = ""; 
+    renderMessages();
+    
+    // --- CONTROLLO: IL DESTINATARIO È UN UMANO? ---
+    // Cerchiamo nell'oggetto connectedPlayers se c'è qualcuno con quella nazione
+    const targetPlayer = Object.values(connectedPlayers).find(p => p.nation === activeChatISO);
+    
+    if(isMultiplayer && targetPlayer) {
+        // === CASO 1: INVIO A GIOCATORE UMANO (P2P) ===
+        const mail = {
+            from: playerNation, // Chi sono io (es. ITA)
+            content: msg,
+            timestamp: Date.now()
+        };
+        
+        // Scriviamo nella "cassetta postale" del destinatario su Gun.js
+        console.log(`📨 Invio messaggio P2P a ${targetPlayer.nation} (${targetPlayer.peerID})`);
+        gun.get('paxhistoria').get(gameID).get('mailbox').get(targetPlayer.peerID).set(mail);
+
+    } else {
+        // === CASO 2: INVIO A NAZIONE AI (LLM) ===
+        try {
+            const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ 
+                    model: "xiaomi/mimo-v2-flash:free", 
+                    messages: [
+                        {
+                            role: "system", 
+                            content: `Sei il LEADER di ${isoTranslations[activeChatISO] || activeChatISO}. 
+                            Parli con ${isoTranslations[playerNation]}. Sii breve, coerente con la storia e diplomatico.`
+                        }, 
+                        ...chatData[activeChatISO].slice(-6)
+                    ] 
+                })
+            });
+            const d = await res.json();
+            const reply = d.choices[0].message.content;
+            
+            chatData[activeChatISO].push({role:"assistant", content: reply});
+            renderMessages();
+        } catch(e) {
+            console.error("AI Error", e);
+            chatData[activeChatISO].push({role:"assistant", content: "(L'ambasciatore non è raggiungibile...)"});
+            renderMessages();
+        }
+    }
+};
+// Funzione di supporto per renderizzare l'item della nazione
+function renderNationItem(iso, isFav) {
+    const hasUnread = chatData[iso] && chatData[iso].some(m => m.unread);
+    return `
+        <div class="nation-item" style="padding:12px; border-bottom:1px solid #eee; cursor:pointer; display:flex; justify-content:space-between; align-items:center;" onclick="startChat('${iso}')">
+            <span>${isoTranslations[iso]}</span>
+            ${hasUnread ? '<div style="width:10px; height:10px; background:var(--danger); border-radius:50%;"></div>' : ''}
+        </div>
+    `;
+}
+
+// Modifica startChat per segnare i messaggi come letti
+function startChat(iso) {
+    activeChatISO = iso;
+    if(chatData[iso]) chatData[iso].forEach(m => m.unread = false); // Segna come letti
+    
+    document.getElementById('chat-home').style.display = 'none';
+    document.getElementById('chat-window').style.display = 'flex';
+    document.getElementById('active-leader-name').innerText = isoTranslations[iso];
+    renderMessages();
+    buildChatList(); // Rinfresca la lista per togliere il pallino rosso
+}
+
+function filterNations() {
+    let q = document.getElementById('nation-search').value.toLowerCase();
+    document.querySelectorAll('.nation-item').forEach(i => i.style.display = i.innerText.toLowerCase().includes(q) ? '' : 'none');
+}
+
+function startChat(iso) {
+    activeChatISO = iso;
+    document.getElementById('chat-home').style.display = 'none';
+    document.getElementById('chat-window').style.display = 'flex';
+    document.getElementById('active-leader-name').innerText = isoTranslations[iso];
+    renderMessages();
+}
+
+function backToNations() { document.getElementById('chat-home').style.display = 'block'; document.getElementById('chat-window').style.display = 'none'; }
+
+function renderMessages() {
+    const box = document.getElementById('messages-box');
+    box.innerHTML = (chatData[activeChatISO] || []).map(m => `
+        <div style="padding:10px; border-radius:12px; max-width:85%; font-size:13px; ${m.role === 'user' ? 'align-self:flex-end; background:var(--primary); color:white;' : 'align-self:flex-start; background:#e8ebe9;'}">
+            ${m.content}
+        </div>
+    `).join('');
+    box.scrollTop = box.scrollHeight;
+}
+
+window.sendDiplomacy = async function() {
+    const input = document.getElementById('chat-input');
+    const msg = input.value.trim(); 
+    if(!msg) return;
+    
+    // 1. Aggiungi il messaggio alla TUA chat locale (visivamente)
+    if(!chatData[activeChatISO]) chatData[activeChatISO] = [];
+    chatData[activeChatISO].push({role:"user", content:msg});
+    input.value = ""; 
+    renderMessages();
+    
+    // 2. CONTROLLO MULTIPLAYER: Il destinatario è umano?
+    let targetPlayer = null;
+    if (isMultiplayer && connectedPlayers) {
+        // Cerca tra i giocatori connessi se qualcuno possiede la nazione con cui stai parlando
+        targetPlayer = Object.values(connectedPlayers).find(p => p.nation === activeChatISO);
+    }
+    
+    if(isMultiplayer && targetPlayer && targetPlayer.peerID) {
+        // === CASO A: DESTINATARIO UMANO (P2P tramite Gun.js) ===
+        console.log(`📨 Invio messaggio P2P a ${targetPlayer.nation}`);
+        
+        const mail = {
+            from: playerNation, // Chi sono io (es. ITA)
+            content: msg,
+            timestamp: Date.now()
+        };
+        
+        // Scriviamo nella "cassetta postale" del destinatario
+        gun.get('paxhistoria').get(gameID).get('mailbox').get(targetPlayer.peerID).set(mail);
+
+    } else {
+        // === CASO B: DESTINATARIO AI (LLM OpenRouter) ===
+        // (Usato in Singleplayer o se la nazione in MP è gestita dall'AI)
+        try {
+            const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: { 
+                    "Authorization": `Bearer ${API_KEY}`, 
+                    "Content-Type": "application/json" 
+                },
+                body: JSON.stringify({ 
+                    model: "xiaomi/mimo-v2-flash:free", 
+                    messages: [
+                        {
+                            role: "system", 
+                            content: `Sei il LEADER di ${isoTranslations[activeChatISO] || activeChatISO}. 
+                            Parli con ${isoTranslations[playerNation]}. Sii breve, storico e diplomatico.`
+                        }, 
+                        ...chatData[activeChatISO].slice(-6)
+                    ] 
+                })
+            });
+            const d = await res.json();
+            const reply = d.choices[0].message.content;
+            
+            chatData[activeChatISO].push({role:"assistant", content: reply});
+            renderMessages();
+        } catch(e) {
+            console.error("AI Error", e);
+            chatData[activeChatISO].push({role:"assistant", content: "(L'ambasciatore non risponde...)"});
+            renderMessages();
+        }
+    }
+};
+/* ================= PINPOINT LOGIC ================= */
+function addPin(lat, lng, label, type) {
+    let marker;
+    if(type === 'troop') {
+        const icon = L.divIcon({ className: 'troop-icon-container', html: '<div class="troop-icon"></div>', iconSize: [16, 16] });
+        marker = L.marker([lat, lng], { icon: icon });
+    } else {
+        marker = L.circleMarker([lat, lng], { radius: 6, color: '#fff', weight: 1, fillColor: 'red', fillOpacity: 1 });
+    }
+    
+    marker.addTo(activePins)
+          .bindTooltip(label.substring(0, 22), { className: 'pin-tooltip', sticky: true })
+          .on('contextmenu', (e) => { L.DomEvent.stopPropagation(e); activePins.removeLayer(marker); });
+}
+
+/* ================= TURNI AI ================= */
+// Funzione aggiornata per includere l'interattività
+function queueAction() {
+    const val = document.getElementById('action-input').value.trim();
+    if(val) {
+        pendingActions.push(val);
+        renderActionQueue(); // Usiamo una funzione dedicata per il rendering
+        document.getElementById('action-input').value = "";
+    }
+}
+
+// Nuova funzione per renderizzare la coda con tasti interattivi
+function renderActionQueue() {
+    const container = document.getElementById('action-queue');
+    container.innerHTML = ""; // Pulisci il contenitore
+    
+    pendingActions.forEach((action, index) => {
+        const span = document.createElement('span');
+        span.style.cssText = "background:#eee; padding:5px 10px; border-radius:15px; font-size:10px; cursor:pointer; display:flex; align-items:center; gap:5px; border: 1px solid #ccc;";
+        span.title = "Clicca per modificare o eliminare";
+        
+        // Testo dell'ordine
+        span.innerHTML = `
+            <span onclick="editAction(${index})">${action.substring(0,15)}...</span>
+            <strong onclick="removeAction(${index})" style="color:red; margin-left:5px; padding:0 3px;">×</strong>
+        `;
+        container.appendChild(span);
+    });
+}
+
+// Funzione per eliminare un ordine
+function removeAction(index) {
+    pendingActions.splice(index, 1);
+    renderActionQueue();
+}
+
+// Funzione per modificare un ordine
+function editAction(index) {
+    const newVal = prompt("Modifica il tuo ordine:", pendingActions[index]);
+    if (newVal !== null && newVal.trim() !== "") {
+        pendingActions[index] = newVal.trim();
+        renderActionQueue();
+    } else if (newVal !== null) {
+        removeAction(index); // Se lo svuota, lo eliminiamo
+    }
+}
+
+// Funzione per estrarre chirurgicamente il JSON ignorando il testo extra
+function extractCleanJSON(text) {
+    const start = text.indexOf('{');
+    if (start === -1) return null;
+    
+    let braceCount = 0;
+    let inString = false;
+    
+    for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        
+        // Gestione stringhe per ignorare parentesi dentro le virgolette
+        if (char === '"' && text[i-1] !== '\\') {
+            inString = !inString;
+        }
+        
+        if (!inString) {
+            if (char === '{') braceCount++;
+            if (char === '}') braceCount--;
+            
+            // Appena il contatore torna a zero, abbiamo il JSON completo
+            if (braceCount === 0) {
+                return text.substring(start, i + 1);
+            }
+        }
+    }
+    return null; // JSON incompleto o malformato
+}
+
+/* ================= SOSTITUZIONE LOGICA TURNI (SINGLE & MULTI) ================= */
+async function processTurn(period) {
+    if (!playerNation) {
+        showEvent("Attenzione", "Devi prima selezionare una nazione sulla mappa.", true);
+        return;
+    }
+
+    // ---------------------------------------------------------
+    // A. MODALITÀ SINGLE PLAYER (Tuo codice originale preservato)
+    // ---------------------------------------------------------
+    if (!isMultiplayer) {
+        
+        // 1. Calcolo Costi e Tempo (Logica reintegrata)
+        let months = 0;
+        let cost = 0;
+        switch(period) {
+            case '1 settimana': months = 0.25; cost = 25; break;
+            case '1 mese': months = 1; cost = 100; break;
+            case '3 mesi': months = 3; cost = 250; break;
+            case '6 mesi': months = 6; cost = 450; break;
+            case '1 anno': months = 12; cost = 800; break;
+            default: cost = 100; // Fallback
+        }
+
+        if (balance < cost) {
+            showEvent("Crisi Finanziaria", "Fondi insufficienti per questo periodo.", true);
+            return;
+        }
+
+        // Applica i costi
+        balance -= cost;
+        addEconLog(`Simulazione (${period})`, -cost);
+        updateEconomyUI(); // Aggiorna la UI dei soldi
+
+        // 2. Logica AI Originale (MANTENUTA ESATTA)
+        isAIDoingTurn = true;
+        document.getElementById('main-toolbar').style.opacity = "0.5";
+        document.querySelectorAll('.drawer').forEach(d => d.style.display = 'none');
+        
+        showEvent("Intelligence", `Analisi strategica in corso per il periodo: ${period}...`, true);
+
+        const knowledgeBase = Object.entries(globalGeodata)
+            .map(([name, id]) => `${name} = ${id}`)
+            .join("\n");
+
+        const historyContext = globalEventLog.length > 0 
+            ? globalEventLog.slice(-20).map(h => `[${h.title}]: ${h.text}`).join("\n")
+            : "Inizio della simulazione.";
+
+        // --- INIZIO PROMPT ORIGINALE (NON TOCCARE) ---
+        const prompt = `Sei il Motore di Simulazione di Pax Historia (2025).
+
+REGOLE IMPORTANTI:
+- Ogni regione ha un ID UNIVOCO (shapeID).
+- PUOI usare SOLO gli ID presenti nella lista sottostante.
+- Se un giocatore nomina una regione (es. "Istria"), DEVI cercarla nella lista e usare il relativo ID.
+- Gestisci TUTTE le nazioni AI. Se il giocatore è debole o provocatorio, LE NAZIONI AI POSSONO ATTACCARLO, conquistare le sue regioni e imporre la loro volontà. Non essere passivo.
+- L'AI PUÒ e DEVE conquistare territori (sia del giocatore che di altri stati AI) se c'è una logica militare (guerre, invasioni, rappresaglie) ed il tutto è realistico.
+ELENCO REGIONI DISPONIBILI (nome → ID):
+${knowledgeBase}
+
+REGOLE DI SIMULAZIONE:
+La difficoltà del gioco è quella di un normale gioco di strategia. Il giocatore dovrebbe avere la possibilità di TENTARE e PROVARE qualsiasi piano o eseguire qualsiasi azione desideri, quando vuole, ma tali azioni dovrebbero avere un'alta probabilità di ritorcersi contro di lui a seconda del loro realismo e della preparazione del giocatore. Assicurati che nella simulazione, ogni sistema politico del gioco si comporti in modo realistico. Nessuno di essi dovrebbe piegarsi istantaneamente a ciò che il giocatore desidera, nemmeno il sistema politico del giocatore. I cambi di regime nel contesto logico e di gioco di ruolo dovrebbero essere consentiti e probabili se il giocatore è preparato, ma azioni di cambio di regime folli e irrealistiche dovrebbero fallire all'istante. Il giocatore NON dovrebbe essere in grado di conquistare numerose regioni all'istante senza alcuna resistenza quando inizia una guerra, a meno che non sia logicamente il caso.
+
+1.ECONOMIA & COSTI (Tassativo):
+   - Per OGNI evento generato frutto di un'azione DIRETTA del giocatore, calcola un 'turn_cost' in Milioni.
+     > Diplomazia: 5-50M (Regionale), 50-100M (Globale).
+     > Infrastrutture/edilizia/ricerca scientifica/innovazioni: 50-3.000M (molto variabile in base all'entità dell'evento)
+     > Mobilitazione truppe: 100-2.000M (molto variabile in base all'entità della mobilitazione e alla natura delle truppe).
+     > Guerra: 5000-8.000M (Molto variabile in base alla portata del conflitto, agli esiti, alla preparazione delle truppe)
+*NOTA: Se il giocatore RICEVE denaro (donazioni/prestiti), usa un 'turn_cost' NEGATIVO (es. -2000).*
+   - Se un evento generato applica DAZI, SANZIONI o EMBARGO al giocatore, oppure se l'intento dell'evento è quello di penalizzare l'economia dello stato del giocatore, usa 'income_modifier' (decimale negativo):
+     > Dazi: da -0.05 a -0.10 (-5%/-10%).
+     > Sanzioni Mirate: da -0.15 a -0.25 (-15%/-25%).
+     > Embargo Totale: da -0.25 a -0.50 (-25%/-50%).
+     > Sfiducia del mercato: da -0.01 a -0.20 (-1%/-20%) (molto variabile in base alla portata della sfiducia). 
+     > REVOCA Sanzioni: Usa valore positivo (es. +0.10) per ripristinare al valore pre-esistente all'imposizione della sanzione.
+     Per ogni regione conquistata, l'AI deve attribuire un bonus all'indice M/SEC. Se la regione è ricca (Wealth 5-6), il bonus deve essere tra il 4% e il 6%. Se povera, tra l'1% e il 2%. Restituisci questo valore nel campo 'income_bonus_pct'.
+
+2. PROATTIVITÀ: Genera eventi mondiali indipendenti. Gli stati AI agiscono secondo i propri interessi, possono attaccare, difendersi o espandersi. Il criterio fondamentale è MASSIMO REALISMO.
+
+3. REAZIONE: Risposte e azioni dell'AI il più possibile realistiche. Se il giocatore attacca, l'AI DEVE rispondere militarmente o diplomaticamente in qualunque modo desideri (sempre MASSIMO REALISMO).
+
+4. MILITARE: Conquiste possibili solo per regioni adiacenti o invasioni costiere. L'AI può conquistare territori del giocatore tramite evento/i ANCHE non dipendenti dalle azioni del giocatore. Conquiste organizzate dall'AI si sviluppano nello stesso modo di quelle del giocatore, con cambio di colore della/e regione/i contese in quello dello stato invasore (AI) + creazione pinpoints militari ed struttura. 
+
+5. COLORI: Cambiano solo per cambi ideologici, conquiste, stati vassalli o nuovi stati. Per conquiste il colore cambia in quello dello stato che ha invaso.
+
+6. CONQUISTE: Usa SOLO ID validi estratti dalla lista sopra.
+
+7. PINPOINTS: Inserisci coordinate [lat, lng] reali per truppe o eventi.
+   - Ogni evento militare DEVE avere almeno 1 troop_pin.
+   - Ogni evento rilevante (guerra, crisi, rivolte, disastri) DEVE avere almeno 1 pin geografico.
+   - I pin devono cadere DENTRO la regione coinvolta.
+   - REGOLE PINPOINT: 
+     1. 'pins' (Punti rossi): Strutture, luoghi, disastri.
+     2. 'troop_pins' (Triangoli neri): SOLO se il giocatore cita mobilitazione/truppe O per movimenti AI.
+
+8. COMPORTAMENTO: Non dire MAI e PER NESSUNA RAGIONE di essere un IA. Non uscire MAI dai personaggi che interpreti. Nella funzione Diplomazia, sii SEMPRE il leader politico della nazione con cui sta chattando il giocatore, NON USCIRE MAI DA QUESTO PERSONAGGIO. 
+
+9. DATA: La simulazione ha inizio nel Dicembre 2025. Il gioco non è un simulatore STORICO, ma CONTEMPORANEO. Tieni questo a mente durante ogni interazione con il giocatore e sviluppo degli eventi.
+
+NUOVE FACOLTÀ PROATTIVE:
+- MESSAGGI AI: Gli stati possono scrivere per primi al giocatore se succede qualcosa di rilevante. Usa il campo 'ai_message'.
+- DECISIONI AUTONOME: Gli stati AI non sono a corredo dello stato del giocatore, ma sono entità che hanno PARI POTERE di influenzare la storia mediante azioni anche indipendenti e slegate da quelle del giocatore. 
+
+STORIA RECENTE (BANCA EVENTI):
+${historyContext}
+
+ISTRUZIONI JSON (CRITICO):
+Non fornire liste separate. Devi fornire una "timeline" di eventi sequenziali.
+Ogni evento deve contenere al suo interno le modifiche alla mappa (conquiste/pin) che avvengono *durante* quell'evento specifico.
+
+STRUTTURA JSON OBBLIGATORIA:
+{
+ "timeline": [
+   {
+     "title": "Titolo Evento (es. Offensiva Russa)",
+     "text": "Descrizione narrativa dettagliata...",
+     "related_conquests": [{"id": "ID_REGIONE", "iso": "ISO_NUOVO_PROPRIETARIO"}],
+     "related_pins": [{"lat": 0, "lng": 0, "label": "Battaglia", "type": "troop|event"}]
+   }
+ ],
+ "turn_cost": 0,
+ "income_modifier": 0,
+ "ai_message": {"from_iso": "ISO", "content": "..."}
+}
+
+REGOLE LOGICHE:
+- Se l'evento narra di una conquista o annessione DEVI inserire l'oggetto in "related_conquests".
+- Se una nazione AI conquista una regione del giocatore, usa l'ISO della nazione AI come proprietario.
+- "type" nei pin deve essere "troop" per movimenti militari (triangoli) o "event" per altro (cerchi rossi).
+
+IMPORTANTE: RISPONDI ESCLUSIVAMENTE CON IL CODICE JSON PURO. 
+NON INSERIRE BLOCCHI MARKDOWN (come \`\`\`json). 
+NON SCRIVERE TESTO INTRODUTTIVO O CONCLUSIVO.`;
+        // --- FINE PROMPT ORIGINALE ---
+
+        try {
+            const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: { "Authorization": `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+                body: JSON.stringify({ 
+                    model: "xiaomi/mimo-v2-flash:free", 
+                    messages: [
+                        { role: "system", content: prompt }, 
+                        { role: "user", content: `Azioni Giocatore: ${pendingActions.join("; ")}. Tempo di avanzamento: ${period}` }
+                    ],
+                    temperature: 0.7
+                })
+            });
+
+            const data = await res.json();
+            if (!data.choices || !data.choices[0]) throw new Error("API non ha risposto");
+            const content = data.choices[0].message.content;
+            const cleanJsonString = extractCleanJSON(content);
+            
+            if (!cleanJsonString) throw new Error("Risposta AI non valida (JSON mancante o malformato)");
+
+            const json = JSON.parse(cleanJsonString);
+
+            // GESTIONE RISPOSTA (Identica all'originale)
+            if (json.income_modifier && json.income_modifier !== 0) {
+                const oldRate = incomeRate;
+                incomeRate = incomeRate * (1 + json.income_modifier);
+                addEconLog("Variazione Mercato", (incomeRate - oldRate).toFixed(2));
+            }
+            if (json.turn_cost && json.turn_cost > 0) {
+                balance -= json.turn_cost;
+                addEconLog("Costi Turno", -json.turn_cost);
+            }
+            if(json.ai_message && json.ai_message.from_iso) {
+                const m = json.ai_message;
+                if(!chatData[m.from_iso]) chatData[m.from_iso] = [];
+                chatData[m.from_iso].push({role: "assistant", content: m.content, unread: true});
+                unreadMessages++;
+                document.getElementById('diplomacy-badge').style.display = 'block';
+                buildChatList();
+            }
+
+            eventQueue = json.timeline || [];
+            pendingActions = [];
+            document.getElementById('action-queue').innerHTML = "";
+            timeLabels.push(period);
+            incomeHistory.push(incomeRate);
+            if(econChart) econChart.update();
+            renderNextEvent();
+
+       } catch (e) {
+            console.error("ERRORE TURNO:", e);
+            isAIDoingTurn = false;
+            document.getElementById('main-toolbar').style.opacity = "1";
+            showEvent("Errore di Sistema", "L'Intelligence è sovraccarica. Riprova il comando.", true);
+        }
+    
+    // === MODALITÀ MULTIPLAYER ===
+
+    // CASO A: CLIENT (Non Host)
+    if (!isHost) {
+        if(period === 'multi') {
+            // Invia ordini all'host e mettiti in attesa
+            const myOrders = pendingActions.join("; ") || "Nessun ordine specifico, gestione ordinaria.";
+            updateMyStatus(myOrders, true); // true = PRONTO
+            
+            alert("Ordini inviati allo Stato Maggiore. In attesa dell'Host...");
+            
+            // UI Feedback
+            document.getElementById('waiting-screen').style.display = 'flex';
+            document.getElementById('waiting-status').innerText = "Attesa calcolo Host...";
+        }
+        return;
+    }
+
+    // CASO B: HOST (Gestore del Tempo)
+    if (isHost) {
+        // 1. Verifica che tutti siano pronti (Opzionale, ma consigliato)
+        const players = Object.values(connectedPlayers);
+        const notReady = players.filter(p => !p.ready && p.nation !== "Spettatore");
+        
+        if (notReady.length > 0) {
+            const proceed = confirm(`Attenzione: ${notReady.length} giocatori non sono ancora pronti. Vuoi procedere comunque?`);
+            if(!proceed) return;
+        }
+
+        // 2. Raccogli TUTTI gli ordini
+        let allOrdersPrompt = "ORDINI GLOBALI DEI GIOCATORI:\n";
+        players.forEach(p => {
+            if(p.nation && p.orders) {
+                allOrdersPrompt += `- Nazione ${p.nation}: ${p.orders}\n`;
+            }
+        });
+        // Aggiungi ordini Host
+        allOrdersPrompt += `- Nazione ${playerNation} (Tu): ${pendingActions.join("; ")}\n`;
+
+        // 3. Blocca UI Host
+        isAIDoingTurn = true;
+        showEvent("Sincronizzazione Mondiale", "Elaborazione del turno globale in corso...", true);
+
+        try {
+            // 4. CHIAMATA AI UNICA (Include tutti gli ordini)
+            const aiResponse = await callAIForTurn(allOrdersPrompt, "1 mese"); // Usa la logica di prompt esistente
+
+            // 5. TRASMISSIONE RISULTATO (BROADCAST)
+            // Scriviamo il risultato su Gun.js in modo che tutti lo ricevano
+            const turnData = {
+                turn: (turnCounter || 0) + 1,
+                timestamp: Date.now(),
+                payload: aiResponse // Il JSON completo restituito dall'AI
+            };
+
+            gun.get('paxhistoria').get(gameID).get('latest_turn').put(turnData);
+            
+            // 6. Resetta lo stato di "Pronto" per tutti (così al prossimo turno devono riconfermare)
+            // (Nota: Gun non ha un "reset all" facile, i client dovranno resettarsi da soli alla ricezione dell'evento)
+
+        } catch (e) {
+            console.error("Errore Host:", e);
+            alert("Errore nella simulazione AI. Riprova.");
+            isAIDoingTurn = false;
+        }
+    }
+}
+// ==========================================
+// SEZIONE MULTIPLAYER CORRETTA E SINCRONIZZATA
+// ==========================================
+
+// 1. Inizializzazione Globale Immediata (fondamentale per la reattività)
+window.gun = window.Gun(['https://gun-manhattan.herokuapp.com/gun']);
+
+// Variabile per evitare loop di aggiornamento stato
+let isPickingPhase = false;
+
+// --- GESTIONE MENU INIZIALE ---
+
+// --- FIX: DEFINIZIONE FUNZIONE OPEN LOBBY ---
+// AGGIUNGI 'window.' DAVANTI
+window.openLobby = function() {
+    document.getElementById('home-screen').style.display = 'none';
+    document.getElementById('lobby-screen').style.display = 'flex';
+    // Pulisci input precedenti
+    document.getElementById('join-code-input').value = '';
+    document.getElementById('players-list').innerHTML = '';
+    
+    // Reset variabili
+    connectedPlayers = {};
+    isMultiplayer = true; 
+};
+window.createGame = function() {
+    gameID = "PH-" + Math.random().toString(36).substr(2, 6).toUpperCase();
+    isHost = true;
+    isMultiplayer = true;
+    
+    // UI Setup
+    document.getElementById('lobby-controls').style.display = 'none';
+    document.getElementById('lobby-start-btn').style.display = 'block';
+    document.getElementById('lobby-code-display').innerText = gameID;
+    
+    // Pulisce lista locale per evitare residui
+    connectedPlayers = {}; 
+    renderLobbyList();
+
+    // Avvia ascoltatori e trasmetti presenza
+    setupLobbyListeners();
+    updateMyStatus(null, false); 
+};
+
+window.joinGame = function() {
+    const input = document.getElementById('join-code-input').value.trim().toUpperCase();
+    if(!input) return alert("Inserisci un codice valido");
+
+    gameID = input;
+    isHost = false;
+    isMultiplayer = true;
+
+    // UI Setup
+    document.getElementById('home-screen').style.display = 'none';
+    document.getElementById('lobby-controls').style.display = 'none';
+    document.getElementById('lobby-start-btn').style.display = 'block';
+    
+    // Nascondi bottone start ai client
+    const startBtn = document.querySelector('#lobby-start-btn button');
+    if(startBtn) startBtn.style.display = 'none';
+    
+    // Messaggio attesa client
+    const msgContainer = document.getElementById('lobby-start-btn');
+    if(!document.getElementById('client-wait-msg')) {
+        msgContainer.insertAdjacentHTML('beforeend', `<p class="blink" id="client-wait-msg">⏳ In attesa che l'Host avvii la partita...</p>`);
+    }
+    document.getElementById('lobby-code-display').innerText = gameID;
+    
+    // Pulisce lista locale
+    connectedPlayers = {};
+    renderLobbyList();
+
+    // Avvia ascoltatori e trasmetti presenza
+    setupLobbyListeners();
+    updateMyStatus(null, false);
+};
+
+// --- CUORE DELLA SINCRONIZZAZIONE ---
+
+function setupLobbyListeners() {
+    if(!gameID) return console.error("Nessun GameID specificato!");
+
+    console.log(`📡 Connessione al canale: paxhistoria/${gameID}`);
+
+    // A. SINCRONIZZAZIONE GIOCATORI (Problema 2 e 4)
+    // Usiamo .open() se disponibile o .map().on() standard
+    gun.get('paxhistoria').get(gameID).get('players').map().on((data, peerId) => {
+        // Gun a volte invia null quando un nodo viene cancellato
+        if (!data) return; 
+
+        // Aggiorna o Aggiungi giocatore alla lista locale
+        // Nota: peerId è la chiave univoca generata da Gun o usata da noi
+        connectedPlayers[peerId] = data;
+
+        // DEBUG: Vedi in console chi sta entrando
+        console.log("Aggiornamento Giocatore:", data.nation, data.ready ? "PRONTO" : "ATTESA");
+
+        // Aggiorna TUTTE le interfacce
+        renderLobbyList();      // Aggiorna la lista nella schermata nera
+        updatePlayerSidebar();  // Aggiorna la sidebar laterale in gioco
+        
+        // Se la partita è in corso (turni), controlla aggiornamenti
+        if(playerNation && data.latestEvent && data.latestEvent.turn > turnCounter) {
+            turnCounter = data.latestEvent.turn;
+            handleMultiplayerEventPack(data.latestEvent.payload);
+        }
+    });
+
+    // B. SINCRONIZZAZIONE STATO DI GIOCO (Problema 3)
+    // Questo ascolta quando l'Host preme "Vai alla Mappa"
+    gun.get('paxhistoria').get(gameID).get('state').on((stateData) => {
+        if (!stateData) return;
+        console.log("CHANGE STATE RILEVATO:", stateData.gamePhase);
+
+        // FASE DI SELEZIONE (Picking)
+        if (stateData.gamePhase === 'picking' && !isPickingPhase) {
+            isPickingPhase = true; // Evita refresh multipli
+            enterPickingPhase();
+        }
+    });
+    
+    // C. ASCOLTO TURNO GLOBALE (Fondamentale per i Client)
+    gun.get('paxhistoria').get(gameID).get('latest_turn').on((data) => {
+        if(!data || data.turn <= turnCounter) return; // Già elaborato o vecchio
+        
+        console.log("📦 RICEVUTO PACCHETTO TURNO:", data.turn);
+        turnCounter = data.turn; // Aggiorna contatore locale
+
+        // 1. Sblocca schermata di attesa
+        document.getElementById('waiting-screen').style.display = 'none';
+        document.querySelectorAll('.drawer').forEach(d => d.style.display = 'none');
+        
+        // 2. Resetta i propri ordini e stato ready
+        pendingActions = [];
+        document.getElementById('action-queue').innerHTML = "";
+        updateMyStatus(null, false); // Torna "Non Pronto"
+
+        // 3. Esegui gli effetti sulla mappa/UI (Usando il JSON ricevuto)
+        // Nota: json è dentro data.payload
+        const json = data.payload;
+        
+        if (json) {
+            // Aggiorna Economia (Se ci sono modifiche globali, o ignora per semplificare in MP)
+            if(json.turn_cost) balance -= json.turn_cost; 
+            
+            // Mostra eventi
+            eventQueue = json.timeline || [];
+            renderNextEvent(); // Questa funzione mostra visivamente le cose
+            
+            // Aggiorna Log
+            updateLogUI();
+        }
+    });
+}
+
+// Funzione dedicata per entrare nella mappa (chiamata dal listener)
+function enterPickingPhase() {
+    console.log("🚀 TUTTI I GIOCATORI ALLA MAPPA!");
+
+    // 1. Nascondi schermate coprenti
+    document.getElementById('home-screen').style.display = 'none'; 
+    document.getElementById('lobby-screen').style.display = 'none';
+    document.getElementById('waiting-screen').style.display = 'none';
+    
+    // 2. Mostra UI di gioco
+    document.getElementById('players-sidebar').style.display = 'block'; 
+    document.getElementById('main-toolbar').style.display = 'flex';
+    
+    // 3. Fix Rendering Mappa (Leaflet necessita di ricalcolo se il div era nascosto)
+    setTimeout(() => { 
+        if(window.map) window.map.invalidateSize(); 
+    }, 200);
+
+    // 4. Mostra Evento Iniziale (Solo se non ho già scelto)
+    if (!playerNation) {
+        document.getElementById('event-sidebar').innerHTML = "";
+        document.getElementById('event-sidebar').style.display = "none";
+        showEvent(
+            "Selezione delle Nazioni",
+            "Le frontiere sono aperte. Clicca su uno stato libero per prenderne il comando.",
+            true
+        );
+    }
+    
+    // Aggiorna la sidebar subito per vedere chi c'è
+    updatePlayerSidebar();
+}
+
+async function handleMapClick(e) {
+    if (activeTooltip) activeTooltip.remove();
+    const path = e.target.closest('path');
+    if (!path) return;
+
+    const iso = path.id;
+    const ownerISO = path.getAttribute('data-owner') || iso; 
+    
+    // === LOGICA SELEZIONE NAZIONE (PICKING) ===
+    if (isMultiplayer && !playerNation) {
+        // CONTROLLO DI SICUREZZA: Qualcuno ha già questa nazione?
+        const isTaken = Object.values(connectedPlayers).some(p => p.nation === ownerISO);
+        
+        if (isTaken) {
+            alert("Questa nazione è già stata scelta da un altro giocatore!");
+            return;
+        }
+
+        // Se libera, prendila
+        const confirmPick = confirm(`Vuoi guidare la nazione: ${isoTranslations[ownerISO]}?`);
+        if (confirmPick) {
+            playerNation = ownerISO;
+            alert(`Hai assunto il comando di: ${isoTranslations[playerNation]}`);
+            
+            // Aggiorna lo status per avvisare tutti gli altri
+            updateMyStatus(null, false); 
+            
+            // Ridisegna l'interfaccia (mostra risorse etc)
+            updateUI();
+        }
+        return; // Interrompi qui, non aprire pannelli diplo
+    }
+
+    // ... (Il resto della funzione handleMapClick rimane uguale)
+
+// --- FUNZIONI HOST & AGGIORNAMENTO STATO ---
+
+window.closeLobbyAndPick = function() {
+    if (!isHost || !gameID) return;
+
+    // Scrivi su GunDB il cambio di fase.
+    // NOTA: Anche l'host ascolta questo cambiamento tramite setupLobbyListeners
+    // quindi non serve chiamare enterPickingPhase() manualmente qui.
+    gun.get('paxhistoria').get(gameID).get('state').put({ 
+        gamePhase: 'picking',
+        timestamp: Date.now() 
+    });
+};
+
+window.updateMyStatus = function(orders = null, ready = false) {
+    if (!gameID) return;
+    
+    const payload = {
+        peerID: myPeerID, // ID univoco del browser corrente
+        nation: playerNation || "Spettatore",
+        isHost: isHost,
+        ready: ready,
+        orders: orders,
+        lastSeen: Date.now()
+    };
+
+    // Scrittura diretta nel nodo specifico del giocatore
+    gun.get('paxhistoria').get(gameID).get('players').get(myPeerID).put(payload);
+};
+
+// --- RENDER LISTE UI ---
+
+function renderLobbyList() {
+    const list = document.getElementById('players-list');
+    if(!list) return;
+
+    // Converti l'oggetto in array
+    const playersArr = Object.values(connectedPlayers);
+    
+    if(playersArr.length === 0) {
+        list.innerHTML = "<p>In attesa di connessioni...</p>";
+        return;
+    }
+
+    list.innerHTML = playersArr.map(p => {
+        // Evita di mostrare dati corrotti
+        if(!p || !p.peerID) return ''; 
+        
+        const nationName = p.nation !== "Spettatore" ? (isoTranslations[p.nation] || p.nation) : "In Lobby...";
+        const roleIcon = p.isHost ? '👑' : '👤';
+        
+        return `
+        <div class="player-slot" style="border-left: 4px solid ${p.ready ? '#2ecc71' : '#e74c3c'};">
+            <span>${roleIcon} ${nationName}</span>
+            <small style="color:#ccc">${p.peerID === myPeerID ? '(Tu)' : ''}</small>
+        </div>`;
+    }).join('');
+}
+
+function updatePlayerSidebar() {
+    const list = document.getElementById('sidebar-list');
+    if (!list) return;
+
+    const playersArr = Object.values(connectedPlayers);
+    
+    const html = playersArr.map(p => {
+        if(!p || !p.peerID) return '';
+        
+        const nName = p.nation && p.nation !== "Spettatore" ? (isoTranslations[p.nation] || p.nation) : "In Selezione...";
+        const statusClass = p.lastSeen > (Date.now() - 60000) ? 'online' : 'offline'; // Semplice check
+        
+        return `
+        <div class="sidebar-p-item">
+            <div style="display:flex; align-items:center;">
+                <span class="status-dot ${statusClass}"></span>
+                <span style="font-weight:bold; color:${p.isHost ? '#f1c40f' : 'white'}">${nName}</span>
+            </div>
+            ${p.ready ? '✅' : '⏳'}
+        </div>`;
+    }).join('');
+    
+    list.innerHTML = html;
+}
+</script>
+</body>
+</html>
